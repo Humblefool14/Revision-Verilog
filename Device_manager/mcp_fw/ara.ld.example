@@ -1,0 +1,54 @@
+/* ara.ld.example - linker script template for the MCP firmware.
+ * Replace ORIGIN/LENGTH with the Ara memory map, then copy to ara.ld.
+ *
+ * .usb_dma holds every structure the USB controller reads or writes by DMA
+ * (DCBAA, contexts, command/event/transfer rings, ERST, stream contexts,
+ * ep0 and command buffers).  It must be:
+ *   - reachable by the controller's AXI master,
+ *   - NOLOAD (zeroed by the firmware at init, never part of the image),
+ *   - non-cacheable, or ARA_DMA_NONCOHERENT=1 with working cache ops,
+ *   - kept apart from .lim / heap so no other section shifts it.
+ */
+OUTPUT_ARCH("riscv")
+ENTRY(_start)
+
+MEMORY
+{
+    LIM  (rwx) : ORIGIN = 0x00000000, LENGTH = 256K   /* ARA: code + data      */
+    DMA  (rw)  : ORIGIN = 0x00000000, LENGTH = 512K   /* ARA: controller-visible */
+}
+
+SECTIONS
+{
+    .text : {
+        KEEP(*(.text.start))
+        *(.text .text.*)
+        *(.rodata .rodata.*)
+    } > LIM
+
+    .data : {
+        *(.data .data.*)
+        . = ALIGN(8);
+        __global_pointer$ = . + 0x800;
+        *(.sdata .sdata.*)
+    } > LIM
+
+    .bss (NOLOAD) : {
+        __bss_start = .;
+        *(.sbss .sbss.*)
+        *(.bss .bss.*)
+        *(COMMON)
+        . = ALIGN(8);
+        __bss_end = .;
+    } > LIM
+
+    .stack (NOLOAD) : {
+        . = ALIGN(16);
+        . += 16K;
+        __stack_top = .;
+    } > LIM
+
+    .usb_dma (NOLOAD) : ALIGN(4096) {
+        *(.usb_dma .usb_dma.*)
+    } > DMA
+}
